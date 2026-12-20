@@ -2,6 +2,11 @@ package com.gestrometro.animal
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
+import android.net.Uri
+import androidx.core.app.NotificationManagerCompat
+import com.gestrometro.animal.backup.ArchivoNoValido
+import com.gestrometro.animal.backup.ExcelBackup
+import com.gestrometro.animal.ui.Fotos
 import androidx.lifecycle.viewModelScope
 import com.gestrometro.animal.data.Animal
 import com.gestrometro.animal.data.AnimalRepository
@@ -13,6 +18,8 @@ import com.gestrometro.animal.domain.Resultado
 import com.gestrometro.animal.domain.aFecha
 import com.gestrometro.animal.domain.aMillis
 import com.gestrometro.animal.notifications.AlarmScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -21,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -176,6 +184,118 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             AlarmScheduler.cancelar(getApplication(), animal.id)
             repo.eliminar(animal)
+        }
+    }
+
+    private suspend fun borrarTodoInterno() {
+        val contexto = getApplication<Application>()
+        repo.todosUnaVez().forEach { AlarmScheduler.cancelar(contexto, it.id) }
+        NotificationManagerCompat.from(contexto).cancelAll()
+        repo.eliminarTodos()
+        withContext(Dispatchers.IO) { File(contexto.filesDir, "fotos").deleteRecursively() }
+        _editando.value = null
+        _calc.update { it.copy(animalRegistradoId = null) }
+    }
+
+    /** Borra todos los registros locales: base de datos, fotos guardadas, alarmas y notificaciones. */
+    fun borrarTodosLosRegistros(alTerminar: () -> Unit) {
+        viewModelScope.launch {
+            borrarTodoInterno()
+            alTerminar()
+        }
+    }
+
+    // ---------- Respaldo en Excel ----------
+
+    private val _colorTema = MutableStateFlow(Preferencias.colorTema(app))
+    /** Color de la app elegido por el usuario (ARGB); null = verde predeterminado. */
+    val colorTema: StateFlow<Int?> = _colorTema.asStateFlow()
+
+    fun cambiarColorTema(color: Int?) {
+        Preferencias.guardarColorTema(getApplication(), color)
+        _colorTema.value = color
+    }
+
+    private val _ocupado = MutableStateFlow(false)
+    val ocupado: StateFlow<Boolean> = _ocupado.asStateFlow()
+
+    fun exportarExcel(destino: Uri, alTerminar: (String) -> Unit) {
+        viewModelScope.launch {
+            _ocupado.value = true
+            val contexto = getApplication<Application>()
+            val mensaje = try {
+                val lista = repo.todosUnaVez()
+                withContext(Dispatchers.IO) {
+                    val salida = contexto.contentResolver.openOutputStream(destino, "w")
+                        ?: throw java.io.IOException("Sin salida")
+                    ExcelBackup.exportar(contexto, lista, salida)
+                }
+                "Respaldo guardado con ${lista.size} registro(s). Guarda ese archivo en un lugar seguro (por ejemplo, tu correo o la nube)."
+            } catch (e: Exception) {
+                "No se pudo guardar el respaldo. Intenta de nuevo o elige otra carpeta."
+            }
+            _ocupado.value = false
+            alTerminar(mensaje)
+        }
+    }
+
+    private fun clave(a: Animal) = "${a.areteIdNombre.lowercase()}|${a.especie.lowercase()}|${a.fechaMonta}"
+
+    /**
+     * Importa un respaldo en Excel. [reemplazar] borra primero todo lo actual; si no, combina
+     * y omite los registros que ya existen (mismo arete, especie y fecha de monta).
+     */
+    fun importarExcel(origen: Uri, reemplazar: Boolean, alTerminar: (String) -> Unit) {
+        viewModelScope.launch {
+            _ocupado.value = true
+            val contexto = getApplication<Application>()
+            val mensaje = try {
+                val lectura = withContext(Dispatchers.IO) { ExcelBackup.leer(contexto, origen) }
+                if (lectura.filas.isEmpty()) {
+                    "El archivo no tiene registros válidos para importar." +
+                        resumenErrores(lectura.errores)
+                } else {
+                    if (reemplazar) borrarTodoInterno()
+                    val existentes = repo.todosUnaVez().map { clave(it) }.toMutableSet()
+                    var nuevos = 0
+                    var repetidos = 0
+                    for (fila in lectura.filas) {
+                        if (!existentes.add(clave(fila.animal))) { repetidos++; continue }
+                        val foto = fila.idOriginal?.let { lectura.fotos[it] }?.let { guardarFoto(it) }
+                        val animal = fila.animal.copy(fotoUri = foto)
+                        val id = repo.insertar(animal)
+                        AlarmScheduler.programar(contexto, animal.copy(id = id))
+                        nuevos++
+                    }
+                    buildString {
+                        append("Se importaron $nuevos registro(s).")
+                        if (repetidos > 0) append(" Se omitieron $repetidos que ya existían.")
+                        append(resumenErrores(lectura.errores))
+                    }
+                }
+            } catch (e: ArchivoNoValido) {
+                e.message ?: "El archivo no es válido."
+            } catch (e: Exception) {
+                "No se pudo importar el archivo. Verifica que sea un respaldo de Gestrómetro Animal."
+            }
+            _ocupado.value = false
+            alTerminar(mensaje)
+        }
+    }
+
+    private fun resumenErrores(errores: List<String>): String =
+        if (errores.isEmpty()) "" else
+            "\n\nNo se importaron ${errores.size} fila(s):\n" + errores.take(5).joinToString("\n") +
+                if (errores.size > 5) "\n…" else ""
+
+    private suspend fun guardarFoto(bytes: ByteArray): String? = withContext(Dispatchers.IO) {
+        try {
+            val contexto = getApplication<Application>()
+            val archivo = Fotos.nuevoArchivo(contexto)
+            archivo.writeBytes(bytes)
+            Fotos.uriDe(contexto, archivo).toString()
+        } catch (e: Exception) {
+            null
         }
     }
 

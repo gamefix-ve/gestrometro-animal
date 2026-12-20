@@ -28,6 +28,12 @@ interface AnimalDao {
     @Query("SELECT * FROM animales WHERE estadoGestacion = 1 AND recordatorioActivo = 1")
     suspend fun obtenerConRecordatorioActivo(): List<Animal>
 
+    @Query("SELECT * FROM animales")
+    suspend fun obtenerTodosUnaVez(): List<Animal>
+
+    @Query("DELETE FROM animales")
+    suspend fun eliminarTodos()
+
     @Insert
     suspend fun insertar(animal: Animal): Long
 

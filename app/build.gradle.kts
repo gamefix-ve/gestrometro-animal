@@ -7,14 +7,14 @@ plugins {
 
 android {
     namespace = "com.gestrometro.animal"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.gestrometro.animal"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 3
-        versionName = "2.1"
+        targetSdk = 36
+        versionCode = 6
+        versionName = "2.4"
     }
 
     buildTypes {

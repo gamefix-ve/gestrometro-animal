@@ -3,10 +3,14 @@ package com.gestrometro.animal.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +59,8 @@ enum class Pantalla(val titulo: String) {
     ANIMALES("Todos los animales"),
     TAREAS("Tareas de la granja"),
     CONFIG("Configuración"),
-    FORMULARIO("Agregar nuevo animal")
+    FORMULARIO("Agregar nuevo animal"),
+    LEGAL("Acerca de / Legal")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,6 +74,9 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
     val calc by vm.calc.collectAsStateWithLifecycle()
     val animales by vm.animales.collectAsStateWithLifecycle()
     val estadisticas by vm.estadisticas.collectAsStateWithLifecycle()
+    var filtroLista by rememberSaveable { mutableStateOf(FiltroAnimales.TODOS) }
+    val colorTema by vm.colorTema.collectAsStateWithLifecycle()
+    val ocupado by vm.ocupado.collectAsStateWithLifecycle()
     val editando by vm.editando.collectAsStateWithLifecycle()
     val calcEdicion by vm.calcEdicion.collectAsStateWithLifecycle()
 
@@ -84,7 +92,11 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
 
     BackHandler(enabled = drawerState.isOpen) { alcance.launch { drawerState.close() } }
     BackHandler(enabled = pantalla == Pantalla.FORMULARIO && drawerState.isClosed) { salirDelFormulario() }
-    BackHandler(enabled = pantalla != Pantalla.CALCULADORA && pantalla != Pantalla.FORMULARIO && drawerState.isClosed) {
+    BackHandler(enabled = pantalla == Pantalla.LEGAL && drawerState.isClosed) { pantalla = Pantalla.CONFIG }
+    BackHandler(
+        enabled = pantalla != Pantalla.CALCULADORA && pantalla != Pantalla.FORMULARIO &&
+            pantalla != Pantalla.LEGAL && drawerState.isClosed
+    ) {
         pantalla = Pantalla.CALCULADORA
     }
 
@@ -95,16 +107,22 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-        gesturesEnabled = pantalla != Pantalla.FORMULARIO,
+        gesturesEnabled = pantalla != Pantalla.FORMULARIO && pantalla != Pantalla.LEGAL,
         drawerContent = {
             ModalDrawerSheet {
-                CabeceraMenu(estadisticas)
+                CabeceraMenu(estadisticas) { filtro ->
+                    filtroLista = filtro
+                    ir(Pantalla.ANIMALES)
+                }
                 Spacer(Modifier.height(8.dp))
                 listOf(Pantalla.CALCULADORA, Pantalla.ANIMALES, Pantalla.TAREAS, Pantalla.CONFIG).forEach { p ->
                     NavigationDrawerItem(
                         label = { Text(p.titulo) },
                         selected = pantalla == p,
-                        onClick = { ir(p) },
+                        onClick = {
+                            if (p == Pantalla.ANIMALES) filtroLista = FiltroAnimales.TODOS
+                            ir(p)
+                        },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
                 }
@@ -112,6 +130,8 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
         }
     ) {
         Scaffold(
+            // Respeta barras del sistema, recortes de pantalla y teclado (sin solapamientos).
+            contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 TopAppBar(
@@ -122,8 +142,10 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
                         )
                     },
                     navigationIcon = {
-                        if (pantalla == Pantalla.FORMULARIO) {
-                            IconButton(onClick = { salirDelFormulario() }) {
+                        if (pantalla == Pantalla.FORMULARIO || pantalla == Pantalla.LEGAL) {
+                            IconButton(onClick = {
+                                if (pantalla == Pantalla.LEGAL) pantalla = Pantalla.CONFIG else salirDelFormulario()
+                            }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
                             }
                         } else {
@@ -174,6 +196,8 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
 
                 Pantalla.ANIMALES -> AnimalesScreen(
                     animales = animales,
+                    filtro = filtroLista,
+                    onFiltro = { filtroLista = it },
                     onAlternarRecordatorio = vm::alternarRecordatorio,
                     onMarcarParida = vm::marcarParida,
                     onEliminar = vm::eliminar,
@@ -185,14 +209,25 @@ fun GestrometroRoot(vm: MainViewModel = viewModel()) {
                 )
 
                 Pantalla.TAREAS -> TareasScreen(animales, modificador)
-                Pantalla.CONFIG -> ConfigScreen(onReprogramar = vm::reprogramarAlertas, modifier = modificador)
+                Pantalla.CONFIG -> ConfigScreen(
+                    onReprogramar = vm::reprogramarAlertas,
+                    onAbrirLegal = { pantalla = Pantalla.LEGAL },
+                    colorActual = colorTema,
+                    onCambiarColor = vm::cambiarColorTema,
+                    ocupado = ocupado,
+                    onExportar = vm::exportarExcel,
+                    onImportar = vm::importarExcel,
+                    modifier = modificador
+                )
+
+                Pantalla.LEGAL -> LegalScreen(onBorrarTodo = vm::borrarTodosLosRegistros, modifier = modificador)
             }
         }
     }
 }
 
 @Composable
-private fun CabeceraMenu(estadisticas: Estadisticas) {
+private fun CabeceraMenu(estadisticas: Estadisticas, onEstadistica: (FiltroAnimales) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -216,16 +251,22 @@ private fun CabeceraMenu(estadisticas: Estadisticas) {
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            Estadistica("Animales", estadisticas.total)
-            Estadistica("En gestación", estadisticas.enGestacion)
-            Estadistica("Paridas", estadisticas.paridas)
+            Estadistica("Animales", estadisticas.total) { onEstadistica(FiltroAnimales.TODOS) }
+            Estadistica("En gestación", estadisticas.enGestacion) { onEstadistica(FiltroAnimales.GESTANDO) }
+            Estadistica("Paridas", estadisticas.paridas) { onEstadistica(FiltroAnimales.PARIDAS) }
         }
     }
 }
 
 @Composable
-private fun Estadistica(etiqueta: String, valor: Int) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Estadistica(etiqueta: String, valor: Int, onClick: () -> Unit) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClickLabel = "Ver $etiqueta", onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
         Text(
             "$valor",
             color = MaterialTheme.colorScheme.onPrimary,

@@ -49,11 +49,13 @@ import com.gestrometro.animal.domain.textoDias
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-private enum class Filtro(val texto: String) { TODOS("Todos"), GESTANDO("En gestación"), PARIDAS("Paridas") }
+enum class FiltroAnimales(val texto: String) { TODOS("Todos"), GESTANDO("En gestación"), PARIDAS("Paridas") }
 
 @Composable
 fun AnimalesScreen(
     animales: List<Animal>,
+    filtro: FiltroAnimales,
+    onFiltro: (FiltroAnimales) -> Unit,
     onAlternarRecordatorio: (Animal) -> Unit,
     onMarcarParida: (Animal, Boolean) -> Unit,
     onEliminar: (Animal) -> Unit,
@@ -61,16 +63,15 @@ fun AnimalesScreen(
     modifier: Modifier = Modifier
 ) {
     var busqueda by rememberSaveable { mutableStateOf("") }
-    var filtro by rememberSaveable { mutableStateOf(Filtro.TODOS) }
     var porEliminar by remember { mutableStateOf<Animal?>(null) }
 
     val visibles = animales.filter { a ->
         val coincide = busqueda.isBlank() || listOfNotNull(a.areteIdNombre, a.nombre, a.especie, a.corralNumero, a.etiquetas)
             .any { it.contains(busqueda.trim(), ignoreCase = true) }
         val estado = when (filtro) {
-            Filtro.TODOS -> true
-            Filtro.GESTANDO -> a.estadoGestacion
-            Filtro.PARIDAS -> !a.estadoGestacion
+            FiltroAnimales.TODOS -> true
+            FiltroAnimales.GESTANDO -> a.estadoGestacion
+            FiltroAnimales.PARIDAS -> !a.estadoGestacion
         }
         coincide && estado
     }
@@ -90,16 +91,21 @@ fun AnimalesScreen(
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Filtro.entries.forEach { f ->
-                FilterChip(selected = filtro == f, onClick = { filtro = f }, label = { Text(f.texto) })
+            FiltroAnimales.entries.forEach { f ->
+                FilterChip(selected = filtro == f, onClick = { onFiltro(f) }, label = { Text(f.texto) })
             }
         }
 
         if (visibles.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    if (animales.isEmpty()) "Aún no hay animales registrados. Calcula una fecha de parto y pulsa «Guardar en Rebaño»."
-                    else "Ningún animal coincide con la búsqueda.",
+                    when {
+                        animales.isEmpty() -> "Aún no hay animales registrados. Calcula una fecha de parto y pulsa «Guardar en Rebaño»."
+                        busqueda.isNotBlank() -> "Ningún animal coincide con la búsqueda."
+                        filtro == FiltroAnimales.GESTANDO -> "No hay animales en gestación."
+                        filtro == FiltroAnimales.PARIDAS -> "No hay animales paridos."
+                        else -> "No hay animales para mostrar."
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

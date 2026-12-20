@@ -11,6 +11,8 @@ class AnimalRepository(private val dao: AnimalDao) {
 
     suspend fun obtener(id: Long): Animal? = dao.obtener(id)
     suspend fun activosConRecordatorio(): List<Animal> = dao.obtenerConRecordatorioActivo()
+    suspend fun todosUnaVez(): List<Animal> = dao.obtenerTodosUnaVez()
+    suspend fun eliminarTodos() = dao.eliminarTodos()
     suspend fun insertar(animal: Animal): Long = dao.insertar(animal)
     suspend fun actualizar(animal: Animal) = dao.actualizar(animal)
     suspend fun eliminar(animal: Animal) = dao.eliminar(animal)

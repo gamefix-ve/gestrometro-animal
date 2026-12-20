@@ -4,19 +4,22 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import com.gestrometro.animal.data.Animal
 import com.gestrometro.animal.domain.aFecha
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
-/** Programa con AlarmManager el aviso de parto a las 08:00 de (fecha probable − días de anticipación). */
+/**
+ * Programa con AlarmManager el aviso de parto a las 08:00 de (fecha probable − días de anticipación).
+ * Usa una alarma sin permisos especiales (puede retrasarse unos minutos por el ahorro de batería de Android).
+ */
 object AlarmScheduler {
 
     const val EXTRA_ANIMAL_ID = "animal_id"
     private val HORA_AVISO: LocalTime = LocalTime.of(8, 0)
 
-    /** Momento exacto (ms) en que debe sonar el aviso de este animal. */
+    /** Momento (ms) en que debe sonar el aviso de este animal. */
     fun momentoAviso(animal: Animal): Long =
         animal.fechaProbableParto.aFecha()
             .minusDays(animal.diasAnticipacionRecordatorio.toLong())
@@ -41,22 +44,13 @@ object AlarmScheduler {
         val ahora = System.currentTimeMillis()
         var momento = momentoAviso(animal)
         if (momento <= ahora) {
-            val partoVigente = !animal.fechaProbableParto.aFecha().isBefore(java.time.LocalDate.now())
+            val partoVigente = !animal.fechaProbableParto.aFecha().isBefore(LocalDate.now())
             if (avisarSiYaPaso && partoVigente) momento = ahora + 5_000 else return
         }
 
         val pi = pendingIntent(context, animal.id, PendingIntent.FLAG_UPDATE_CURRENT) ?: return
-        val alarmas = context.getSystemService(AlarmManager::class.java)
-        try {
-            val exactaPermitida = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmas.canScheduleExactAlarms()
-            if (exactaPermitida) {
-                alarmas.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, momento, pi)
-            } else {
-                alarmas.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, momento, pi)
-            }
-        } catch (e: SecurityException) {
-            alarmas.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, momento, pi)
-        }
+        context.getSystemService(AlarmManager::class.java)
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, momento, pi)
     }
 
     fun cancelar(context: Context, id: Long) {

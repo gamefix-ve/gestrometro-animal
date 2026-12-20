@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gestrómetro Animal</string>
+
+    <!--
+        IMPORTANTE: cambia esta URL por la dirección HTTPS donde publiques la política de privacidad
+        (por ejemplo, GitHub Pages con el archivo docs/politica-privacidad.html). Debe ser la misma
+        que escribas en la ficha de Google Play.
+    -->
+    <string name="url_politica_privacidad" translatable="false">https://TU-USUARIO.github.io/TU-REPOSITORIO/politica-privacidad.html</string>
 </resources>

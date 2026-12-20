@@ -18,15 +18,13 @@ object Fotos {
         FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archivo)
 
     /** Copia una imagen elegida de la galería a la carpeta privada de la app. */
-    fun copiarDesdeGaleria(context: Context, origen: Uri): Uri? {
-        return try {
-            val destino = nuevoArchivo(context)
-            context.contentResolver.openInputStream(origen)?.use { entrada ->
-                destino.outputStream().use { salida -> entrada.copyTo(salida) }
-            } ?: return null
-            uriDe(context, destino)
-        } catch (e: Exception) {
-            null
-        }
+    fun copiarDesdeGaleria(context: Context, origen: Uri): Uri? = try {
+        val destino = nuevoArchivo(context)
+        context.contentResolver.openInputStream(origen)?.use { entrada ->
+            destino.outputStream().use { salida -> entrada.copyTo(salida) }
+        } ?: return null
+        uriDe(context, destino)
+    } catch (e: Exception) {
+        null
     }
 }
