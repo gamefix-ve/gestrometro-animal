@@ -1,0 +1,10 @@
+# Fotos referenciales: se descargan en cada build con tools/descargar_fotos.py
+app/src/main/res/drawable-nodpi/especie_*.jpg
+app/src/main/assets/creditos_fotos.txt
+
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
